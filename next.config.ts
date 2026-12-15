@@ -11,6 +11,9 @@ const buildId = `${pkg.version}-${(process.env.VERCEL_GIT_COMMIT_SHA ?? Date.now
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Build trong Docker (QD-13) đặt NEXT_OUTPUT=standalone để image chỉ chứa phần cần chạy.
+  // Vercel và `npm start` không đặt biến này nên giữ cách build cũ.
+  ...(process.env.NEXT_OUTPUT === 'standalone' ? { output: 'standalone' as const } : {}),
   generateBuildId: async () => buildId,
   // Số phiên bản hiện ở Cài đặt (S8-06), mã bản build cho service worker (APP-10).
   env: { NEXT_PUBLIC_APP_VERSION: pkg.version, APP_BUILD_ID: buildId },

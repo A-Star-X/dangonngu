@@ -1,0 +1,23 @@
+# Một môi trường cho mỗi thư mục checkout (QD-11, QD-13): production và demo ở thư mục checkout `main`,
+# staging ở thư mục checkout `staging`. Mỗi thư mục có file .env riêng (không đưa lên git), mẫu ở README
+# mục "Triển khai bằng Docker". Triển khai bằng scripts/docker-deploy.sh: script kiểm nhánh khớp môi trường.
+#
+# Biến dùng ":?" bắt buộc có giá trị; biến dùng "?" bắt buộc khai báo nhưng được để trống, nên muốn chạy
+# chế độ tài khoản trên máy (AU-06) phải ghi rõ SUPABASE_URL= và SUPABASE_ANON_KEY= rỗng.
+
+name: dangonngu-${APP_ENV:?Thiếu APP_ENV trong .env (production, staging hoặc demo)}
+
+services:
+  web:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_APP_ENV: ${APP_ENV}
+        NEXT_PUBLIC_SITE_URL: ${SITE_URL:?Thiếu SITE_URL trong .env, ví dụ https://ten-mien}
+        NEXT_PUBLIC_SUPABASE_URL: ${SUPABASE_URL?Chưa khai báo SUPABASE_URL trong .env (để trống nếu chạy chế độ trên máy)}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY?Chưa khai báo SUPABASE_ANON_KEY trong .env (để trống nếu chạy chế độ trên máy)}
+        NEXT_PUBLIC_DATA_BASE_URL: ${DATA_BASE_URL:-}
+    image: dangonngu:${APP_ENV}
+    ports:
+      - "127.0.0.1:${HOST_PORT:?Thiếu HOST_PORT trong .env, ví dụ 3000}:3000"
+    restart: unless-stopped
