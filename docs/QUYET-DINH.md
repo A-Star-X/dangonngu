@@ -125,3 +125,22 @@ Quyết định: tên hiển thị của sản phẩm đổi từ "VITASR" (logo
 
 Phương án khác: giữ ô logo đổi chữ thành "Đ"; giữ ô "V" chỉ đổi chữ bên cạnh; giao diện tiếng Anh dùng "Multilingual".
 
+
+## QD-13 Triển khai bằng Docker trên máy chủ của nhóm
+
+Trạng thái: Đã chốt (15/12/2026), theo người dùng. Bổ sung QD-10, không thay thế: Vercel vẫn dùng như cũ.
+
+Bối cảnh: nhóm cần đưa website lên máy chủ riêng. Repo chưa có cách đóng gói nào ngoài `npm run build && npm start`, phải tự cài đúng bản Node trên máy chủ.
+
+Quyết định:
+
+- `Dockerfile` ba tầng (cài thư viện, build, chạy) trên `node:22-alpine`, cùng bản Node với CI. Image chạy bằng người dùng không phải root, có healthcheck gọi `/robots.txt`.
+- Next.js build dạng `output: 'standalone'` chỉ khi có biến `NEXT_OUTPUT=standalone` (Dockerfile đặt sẵn). Vercel và `npm start` không đổi.
+- Biến `NEXT_PUBLIC_*` truyền bằng `--build-arg` vì được ghi vào bản build; đổi biến phải build lại image. Môi trường chọn bằng `NEXT_PUBLIC_APP_ENV` như QD-11.
+- `docker-compose.yml` có ba dịch vụ production, staging, demo ở cổng 3000, 3001, 3002, chỉ nghe trên `127.0.0.1`; ra ngoài qua nginx có HTTPS. Khóa Supabase đặt trong file `.env` trên máy chủ, không đưa lên git; `.dockerignore` loại `.env*` khỏi ngữ cảnh build.
+- Image chép thêm `node_modules/@fontsource/lexend/files` vì `src/lib/og-font.ts` đọc font theo đường dẫn lúc chạy, bản standalone không tự kèm.
+- Cách làm từng bước: README mục "Triển khai bằng Docker".
+
+Còn cần quyết: máy chủ, tên miền và nơi build image (build ngay trên máy chủ hay build trong CI rồi đẩy lên registry).
+
+Phương án khác: chạy thẳng bằng Node và pm2 trên máy chủ (không cần Docker nhưng phải tự cài và giữ đúng bản Node); image không standalone (đơn giản hơn nhưng nặng hơn vì chứa toàn bộ `node_modules`).

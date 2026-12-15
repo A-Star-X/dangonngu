@@ -125,6 +125,51 @@ Ba môi trường (QD-11), mỗi môi trường một địa chỉ:
 
 Việc mới mở PR vào `staging`, kiểm trên bản xem trước rồi trên staging, rồi mở PR từ `staging` vào `main`. Merge vào `main` thì production và demo cùng lên bản mới. Các bước chi tiết (tạo nhánh, kiểm, merge, phát hành, lui bản): `docs/QUY-TRINH.md` mục 8.
 
+## Triển khai bằng Docker (máy chủ của nhóm)
+
+Dùng khi chạy website trên máy chủ riêng thay cho Vercel (QD-13). Máy chủ cần Docker có Compose; không cần cài Node.
+
+1. Lấy code: `git clone <repo> dangonngu && cd dangonngu && git checkout main`.
+2. Tạo file `.env` cạnh `docker-compose.yml` (đã có trong `.gitignore`, không đưa lên git), chỉ điền môi trường cần chạy:
+
+   ```dotenv
+   PRODUCTION_SITE_URL=https://ten-mien-production
+   PRODUCTION_SUPABASE_URL=
+   PRODUCTION_SUPABASE_ANON_KEY=
+   STAGING_SITE_URL=https://ten-mien-staging
+   STAGING_SUPABASE_URL=
+   STAGING_SUPABASE_ANON_KEY=
+   DEMO_SITE_URL=https://ten-mien-demo
+   ```
+
+   Bỏ trống hai biến Supabase thì môi trường đó chạy chế độ thử trên máy (AU-06). Chỉ dùng khóa `anon`, không dùng khóa `service_role`.
+3. Build và chạy: `docker compose up -d --build production` (hoặc `staging`, `demo`; bỏ tên để chạy cả ba). Production nghe ở `127.0.0.1:3000`, staging `3001`, demo `3002`; chỉ mở trong máy chủ, ra ngoài qua nginx ở bước 4.
+4. Cho nginx chuyển tên miền vào cổng tương ứng, rồi bật HTTPS bằng `certbot --nginx -d <tên miền>`. Service worker và học ngoại tuyến (APP-10) chỉ chạy trên HTTPS.
+
+   ```nginx
+   server {
+     server_name ten-mien-production;
+     location / {
+       proxy_pass http://127.0.0.1:3000;
+       proxy_set_header Host $host;
+       proxy_set_header X-Forwarded-Proto $scheme;
+       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+     }
+   }
+   ```
+
+5. Ở Supabase, Authentication > URL Configuration: đặt Site URL là tên miền mới.
+6. Kiểm: `docker compose ps` báo `healthy`; mở `/robots.txt`: production có `Allow: /`, staging và demo có `Disallow: /` (APP-17).
+
+Cập nhật bản mới: `git pull && docker compose up -d --build`. Biến `NEXT_PUBLIC_*` được ghi vào lúc build, nên đổi `.env` xong cũng phải chạy lại lệnh này. Lui bản: `git checkout <commit trước>` rồi chạy lại lệnh build. Xem log: `docker compose logs -f production`.
+
+Chạy image không qua Compose:
+
+```bash
+docker build --build-arg NEXT_PUBLIC_APP_ENV=demo --build-arg NEXT_PUBLIC_SITE_URL=https://ten-mien-demo -t dangonngu:demo .
+docker run -d --restart unless-stopped -p 127.0.0.1:3002:3000 dangonngu:demo
+```
+
 ## Trạng thái hiện tại (21/10/2026)
 
 - Đợt 6 (báo cáo ở `docs/theo-doi/bao-cao-dot6.md`): chuyển sang Next.js theo bộ quy tắc leader gửi ngày 20/10/2026; URL không còn `#` (đường dẫn cũ dạng `#/...` tự chuyển sang đường dẫn mới); Landing, đăng ký, đăng nhập, khu học cần đăng nhập; đồng bộ cài đặt và tiến độ với Supabase; giao diện tiếng Việt và tiếng Anh; khung khu học có thanh bên; SEO. AI nhận xét bài luyện tập (QD-08) để sau.
