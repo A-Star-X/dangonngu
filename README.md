@@ -125,6 +125,53 @@ Ba môi trường (QD-11), mỗi môi trường một địa chỉ:
 
 Việc mới mở PR vào `staging`, kiểm trên bản xem trước rồi trên staging, rồi mở PR từ `staging` vào `main`. Merge vào `main` thì production và demo cùng lên bản mới. Các bước chi tiết (tạo nhánh, kiểm, merge, phát hành, lui bản): `docs/QUY-TRINH.md` mục 8.
 
+## Triển khai bằng Docker (máy chủ của nhóm)
+
+Dùng khi chạy website trên máy chủ riêng thay cho Vercel (QD-13). Máy chủ cần git và Docker có Compose; không cần cài Node.
+
+**Mỗi môi trường một thư mục.** Code build từ chính thư mục đang đứng, nên mỗi môi trường phải có thư mục checkout riêng ở đúng nhánh của nó (QD-11): production và demo dùng `main`, staging dùng `staging`. Không đổi nhánh trong thư mục đang chạy một môi trường.
+
+| Thư mục (ví dụ) | Nhánh | `APP_ENV` | `HOST_PORT` |
+|---|---|---|---|
+| `/srv/dangonngu-production` | `main` | `production` | `3000` |
+| `/srv/dangonngu-staging` | `staging` | `staging` | `3001` |
+| `/srv/dangonngu-demo` | `main` | `demo` | `3002` |
+
+1. Lấy code cho từng môi trường, ví dụ staging: `git clone -b staging <repo> /srv/dangonngu-staging`.
+2. Trong thư mục đó, tạo file `.env` (đã có trong `.gitignore`, không đưa lên git):
+
+   ```dotenv
+   APP_ENV=staging
+   HOST_PORT=3001
+   SITE_URL=https://ten-mien-staging
+   # Bắt buộc khai báo. Để trống cả hai là chạy chế độ tài khoản trên máy (AU-06); demo luôn để trống (AU-08).
+   SUPABASE_URL=
+   SUPABASE_ANON_KEY=
+   # Tùy chọn: nơi đặt bộ dữ liệu câu nếu không dùng public/data (DATA-05).
+   DATA_BASE_URL=
+   ```
+
+   Thiếu `APP_ENV`, `HOST_PORT`, `SITE_URL` hoặc không khai báo hai dòng Supabase thì `docker compose` báo lỗi và không build. Chỉ dùng khóa `anon`, không dùng khóa `service_role`.
+3. Triển khai: `sh scripts/docker-deploy.sh`. Script dừng lại nếu nhánh không khớp `APP_ENV`, nếu thư mục có thay đổi chưa commit, hoặc nếu production để trống Supabase (cố ý chạy chế độ trên máy thì thêm `ALLOW_LOCAL_ACCOUNTS=1` vào `.env`). Qua được thì script `git pull`, build image `dangonngu:<APP_ENV>` và chạy container ở `127.0.0.1:<HOST_PORT>`.
+4. Cho nginx chuyển tên miền vào cổng của môi trường, rồi bật HTTPS bằng `certbot --nginx -d <tên miền>`. Service worker và học ngoại tuyến (APP-10) chỉ chạy trên HTTPS.
+
+   ```nginx
+   server {
+     server_name ten-mien-staging;
+     location / {
+       proxy_pass http://127.0.0.1:3001;
+       proxy_set_header Host $host;
+       proxy_set_header X-Forwarded-Proto $scheme;
+       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+     }
+   }
+   ```
+
+5. Ở Supabase, Authentication > URL Configuration: đặt Site URL là tên miền production.
+6. Kiểm: `docker compose ps` báo `healthy`; mở `/robots.txt`: production có `Allow: /`, staging và demo có `Disallow: /` (APP-17).
+
+Cập nhật bản mới: chạy lại `sh scripts/docker-deploy.sh` trong thư mục của môi trường. Biến trong `.env` được ghi vào bản build, nên đổi `.env` xong cũng chạy lại script. Lui bản: trong thư mục đó, `git reset --hard <commit trước>` rồi `docker compose up -d --build` (script sẽ kéo lại bản mới nhất nên không dùng để lui). Xem log: `docker compose logs -f web`.
+
 ## Trạng thái hiện tại (21/10/2026)
 
 - Đợt 6 (báo cáo ở `docs/theo-doi/bao-cao-dot6.md`): chuyển sang Next.js theo bộ quy tắc leader gửi ngày 20/10/2026; URL không còn `#` (đường dẫn cũ dạng `#/...` tự chuyển sang đường dẫn mới); Landing, đăng ký, đăng nhập, khu học cần đăng nhập; đồng bộ cài đặt và tiến độ với Supabase; giao diện tiếng Việt và tiếng Anh; khung khu học có thanh bên; SEO. AI nhận xét bài luyện tập (QD-08) để sau.
