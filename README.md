@@ -127,30 +127,39 @@ Việc mới mở PR vào `staging`, kiểm trên bản xem trước rồi trên
 
 ## Triển khai bằng Docker (máy chủ của nhóm)
 
-Dùng khi chạy website trên máy chủ riêng thay cho Vercel (QD-13). Máy chủ cần Docker có Compose; không cần cài Node.
+Dùng khi chạy website trên máy chủ riêng thay cho Vercel (QD-13). Máy chủ cần git và Docker có Compose; không cần cài Node.
 
-1. Lấy code: `git clone <repo> dangonngu && cd dangonngu && git checkout main`.
-2. Tạo file `.env` cạnh `docker-compose.yml` (đã có trong `.gitignore`, không đưa lên git), chỉ điền môi trường cần chạy:
+**Mỗi môi trường một thư mục.** Code build từ chính thư mục đang đứng, nên mỗi môi trường phải có thư mục checkout riêng ở đúng nhánh của nó (QD-11): production và demo dùng `main`, staging dùng `staging`. Không đổi nhánh trong thư mục đang chạy một môi trường.
+
+| Thư mục (ví dụ) | Nhánh | `APP_ENV` | `HOST_PORT` |
+|---|---|---|---|
+| `/srv/dangonngu-production` | `main` | `production` | `3000` |
+| `/srv/dangonngu-staging` | `staging` | `staging` | `3001` |
+| `/srv/dangonngu-demo` | `main` | `demo` | `3002` |
+
+1. Lấy code cho từng môi trường, ví dụ staging: `git clone -b staging <repo> /srv/dangonngu-staging`.
+2. Trong thư mục đó, tạo file `.env` (đã có trong `.gitignore`, không đưa lên git):
 
    ```dotenv
-   PRODUCTION_SITE_URL=https://ten-mien-production
-   PRODUCTION_SUPABASE_URL=
-   PRODUCTION_SUPABASE_ANON_KEY=
-   STAGING_SITE_URL=https://ten-mien-staging
-   STAGING_SUPABASE_URL=
-   STAGING_SUPABASE_ANON_KEY=
-   DEMO_SITE_URL=https://ten-mien-demo
+   APP_ENV=staging
+   HOST_PORT=3001
+   SITE_URL=https://ten-mien-staging
+   # Bắt buộc khai báo. Để trống cả hai là chạy chế độ tài khoản trên máy (AU-06); demo luôn để trống (AU-08).
+   SUPABASE_URL=
+   SUPABASE_ANON_KEY=
+   # Tùy chọn: nơi đặt bộ dữ liệu câu nếu không dùng public/data (DATA-05).
+   DATA_BASE_URL=
    ```
 
-   Bỏ trống hai biến Supabase thì môi trường đó chạy chế độ thử trên máy (AU-06). Chỉ dùng khóa `anon`, không dùng khóa `service_role`.
-3. Build và chạy: `docker compose up -d --build production` (hoặc `staging`, `demo`; bỏ tên để chạy cả ba). Production nghe ở `127.0.0.1:3000`, staging `3001`, demo `3002`; chỉ mở trong máy chủ, ra ngoài qua nginx ở bước 4.
-4. Cho nginx chuyển tên miền vào cổng tương ứng, rồi bật HTTPS bằng `certbot --nginx -d <tên miền>`. Service worker và học ngoại tuyến (APP-10) chỉ chạy trên HTTPS.
+   Thiếu `APP_ENV`, `HOST_PORT`, `SITE_URL` hoặc không khai báo hai dòng Supabase thì `docker compose` báo lỗi và không build. Chỉ dùng khóa `anon`, không dùng khóa `service_role`.
+3. Triển khai: `sh scripts/docker-deploy.sh`. Script dừng lại nếu nhánh không khớp `APP_ENV`, nếu thư mục có thay đổi chưa commit, hoặc nếu production để trống Supabase (cố ý chạy chế độ trên máy thì thêm `ALLOW_LOCAL_ACCOUNTS=1` vào `.env`). Qua được thì script `git pull`, build image `dangonngu:<APP_ENV>` và chạy container ở `127.0.0.1:<HOST_PORT>`.
+4. Cho nginx chuyển tên miền vào cổng của môi trường, rồi bật HTTPS bằng `certbot --nginx -d <tên miền>`. Service worker và học ngoại tuyến (APP-10) chỉ chạy trên HTTPS.
 
    ```nginx
    server {
-     server_name ten-mien-production;
+     server_name ten-mien-staging;
      location / {
-       proxy_pass http://127.0.0.1:3000;
+       proxy_pass http://127.0.0.1:3001;
        proxy_set_header Host $host;
        proxy_set_header X-Forwarded-Proto $scheme;
        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -158,17 +167,10 @@ Dùng khi chạy website trên máy chủ riêng thay cho Vercel (QD-13). Máy c
    }
    ```
 
-5. Ở Supabase, Authentication > URL Configuration: đặt Site URL là tên miền mới.
+5. Ở Supabase, Authentication > URL Configuration: đặt Site URL là tên miền production.
 6. Kiểm: `docker compose ps` báo `healthy`; mở `/robots.txt`: production có `Allow: /`, staging và demo có `Disallow: /` (APP-17).
 
-Cập nhật bản mới: `git pull && docker compose up -d --build`. Biến `NEXT_PUBLIC_*` được ghi vào lúc build, nên đổi `.env` xong cũng phải chạy lại lệnh này. Lui bản: `git checkout <commit trước>` rồi chạy lại lệnh build. Xem log: `docker compose logs -f production`.
-
-Chạy image không qua Compose:
-
-```bash
-docker build --build-arg NEXT_PUBLIC_APP_ENV=demo --build-arg NEXT_PUBLIC_SITE_URL=https://ten-mien-demo -t dangonngu:demo .
-docker run -d --restart unless-stopped -p 127.0.0.1:3002:3000 dangonngu:demo
-```
+Cập nhật bản mới: chạy lại `sh scripts/docker-deploy.sh` trong thư mục của môi trường. Biến trong `.env` được ghi vào bản build, nên đổi `.env` xong cũng chạy lại script. Lui bản: trong thư mục đó, `git reset --hard <commit trước>` rồi `docker compose up -d --build` (script sẽ kéo lại bản mới nhất nên không dùng để lui). Xem log: `docker compose logs -f web`.
 
 ## Trạng thái hiện tại (21/10/2026)
 

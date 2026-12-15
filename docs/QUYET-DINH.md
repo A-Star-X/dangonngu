@@ -128,7 +128,7 @@ Phương án khác: giữ ô logo đổi chữ thành "Đ"; giữ ô "V" chỉ �
 
 ## QD-13 Triển khai bằng Docker trên máy chủ của nhóm
 
-Trạng thái: Đã chốt (15/12/2026), theo người dùng. Bổ sung QD-10, không thay thế: Vercel vẫn dùng như cũ.
+Trạng thái: Đã chốt (15/12/2026), theo người dùng; sửa cùng ngày theo góp ý rà soát (staging có thể build nhầm code `main`, thiếu cấu hình vẫn build được production). Bổ sung QD-10, không thay thế: Vercel vẫn dùng như cũ.
 
 Bối cảnh: nhóm cần đưa website lên máy chủ riêng. Repo chưa có cách đóng gói nào ngoài `npm run build && npm start`, phải tự cài đúng bản Node trên máy chủ.
 
@@ -137,7 +137,9 @@ Quyết định:
 - `Dockerfile` ba tầng (cài thư viện, build, chạy) trên `node:22-alpine`, cùng bản Node với CI. Image chạy bằng người dùng không phải root, có healthcheck gọi `/robots.txt`.
 - Next.js build dạng `output: 'standalone'` chỉ khi có biến `NEXT_OUTPUT=standalone` (Dockerfile đặt sẵn). Vercel và `npm start` không đổi.
 - Biến `NEXT_PUBLIC_*` truyền bằng `--build-arg` vì được ghi vào bản build; đổi biến phải build lại image. Môi trường chọn bằng `NEXT_PUBLIC_APP_ENV` như QD-11.
-- `docker-compose.yml` có ba dịch vụ production, staging, demo ở cổng 3000, 3001, 3002, chỉ nghe trên `127.0.0.1`; ra ngoài qua nginx có HTTPS. Khóa Supabase đặt trong file `.env` trên máy chủ, không đưa lên git; `.dockerignore` loại `.env*` khỏi ngữ cảnh build.
+- Mỗi môi trường một thư mục checkout ở đúng nhánh của nó (production, demo: `main`; staging: `staging`), mỗi thư mục một file `.env` (`APP_ENV`, `HOST_PORT`, `SITE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, tùy chọn `DATA_BASE_URL`). `docker-compose.yml` chỉ có một dịch vụ `web` build từ thư mục đang đứng, nên không thể build staging từ code `main` hay ngược lại. Cổng chỉ nghe trên `127.0.0.1`; ra ngoài qua nginx có HTTPS. File `.env` không đưa lên git; `.dockerignore` loại `.env*` khỏi ngữ cảnh build.
+- Compose dừng khi thiếu `APP_ENV`, `HOST_PORT`, `SITE_URL`, hoặc khi chưa khai báo hai biến Supabase. Chạy chế độ tài khoản trên máy (AU-06) phải ghi rõ hai biến rỗng.
+- Triển khai qua `scripts/docker-deploy.sh`: dừng khi nhánh không khớp `APP_ENV`, khi thư mục có thay đổi chưa commit, hoặc khi production để trống Supabase mà không có `ALLOW_LOCAL_ACCOUNTS=1`.
 - Image chép thêm `node_modules/@fontsource/lexend/files` vì `src/lib/og-font.ts` đọc font theo đường dẫn lúc chạy, bản standalone không tự kèm.
 - Cách làm từng bước: README mục "Triển khai bằng Docker".
 
